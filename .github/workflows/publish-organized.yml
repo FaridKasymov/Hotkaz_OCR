@@ -1,0 +1,73 @@
+name: Publish organized Windows ZIP
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-organized.yml]
+  workflow_dispatch:
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Tesseract for packaging
+        shell: pwsh
+        run: choco install tesseract --no-progress -y
+      - name: Download public OCR models and verify hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            @('work/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/rus.traineddata','681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2'),
+            @('work/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/eng.traineddata','daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047'),
+            @('work/tessdata_best/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/rus.traineddata','b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
+            @('work/models/eslav_PP-OCRv5_rec_mobile.onnx','https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx','08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab')
+          )
+          foreach ($file in $files) {
+            New-Item -ItemType Directory -Force (Split-Path $file[0]) | Out-Null
+            Invoke-WebRequest -Uri $file[1] -OutFile $file[0]
+            $actual = (Get-FileHash $file[0] -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $file[2]) { throw "Hash mismatch: $($file[0])" }
+          }
+      - name: Build organized package
+        shell: pwsh
+        run: ./build_windows_portable.ps1
+      - name: Confirm archive layout
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead('hotel-ocr-windows-portable.zip')
+          try {
+            $names = @($zip.Entries | ForEach-Object FullName)
+            foreach ($name in @('StartOCR.exe','README.md','app/LocalPassportOCR.exe','app/LocalPassportOCR.Server.exe','app/yandex-extension/manifest.json')) {
+              if ($name -notin $names) { throw "Missing package entry: $name" }
+            }
+            $root = @($names | Where-Object { $_ -notmatch '/' })
+            if (@(Compare-Object @('README.md','StartOCR.exe') $root).Count) { throw "Unexpected root entries: $($root -join ', ')" }
+          } finally { $zip.Dispose() }
+          Move-Item 'hotel-ocr-windows-portable.zip' 'hotel-ocr-windows-0.12.1-organized.zip'
+      - name: Add ZIP to existing signed release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.12.1 hotel-ocr-windows-0.12.1-organized.zip
+      - name: Clarify which ZIP to download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          @'
+          ## Windows-комплект
+
+          Скачайте **hotel-ocr-windows-0.12.1-organized.zip**. После распаковки в корне находятся только `StartOCR.exe`, `README.md` и папка `app`. Запуск — двойным щелчком по `StartOCR.exe`.
+
+          `hotel-ocr-windows-0.12.1.zip` оставлен для существующих подписанных автоматических обновлений. В нём прежняя плоская структура. Не заменяйте этот файл: его хеш закреплён в `update.json`.
+
+          OCR работает локально. Перед сохранением анкеты сотрудник проверяет поля вручную.
+          '@ | Set-Content -Encoding UTF8 release-notes.txt
+          gh release edit v0.12.1 --notes-file release-notes.txt
