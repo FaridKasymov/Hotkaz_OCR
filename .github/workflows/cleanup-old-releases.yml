@@ -1,0 +1,30 @@
+name: Remove superseded OCR releases
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/cleanup-old-releases.yml]
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Keep v0.12.1 and remove older release records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          current="$(gh api "repos/$repo/releases/tags/v0.12.1")"
+          for name in hotel-ocr-windows-0.12.1-organized.zip hotel-ocr-windows-0.12.1.zip ocr-extension-0.10.5.zip update.json update.json.sig; do
+            jq -e --arg name "$name" '.assets | any(.name == $name)' <<< "$current" > /dev/null
+          done
+          for item in '469925785:v0.11.0' '469955882:v0.12.0' '469926655:v0.11.0'; do
+            id="${item%%:*}"
+            expected="${item#*:}"
+            actual="$(gh api "repos/$repo/releases/$id" --jq '.tag_name')"
+            test "$actual" = "$expected"
+            gh api -X DELETE "repos/$repo/releases/$id" > /dev/null
+          done
+          count="$(gh api "repos/$repo/releases?per_page=100" --jq 'length')"
+          test "$count" = '1'
