@@ -1,9 +1,14 @@
 .venv/
 .uv-cache/
+.build-venv/
+.build-tesseract/
+build/
+dist/
+*.spec
 tesseract/
 .install-cache/
 __pycache__/
-work/tessdata/*.traineddata
-work/tessdata_best/*.traineddata
-work/models/*.onnx
+app/ocr-data/tessdata/*.traineddata
+app/ocr-data/tessdata_best/*.traineddata
+app/ocr-data/models/*.onnx
 hotel-ocr-windows-*.zip

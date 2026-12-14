@@ -2,6 +2,16 @@
 
 Здесь находятся исходники локального OCR, расширения и Windows-сборки. Готовые архивы доступны в [релизах Hotkaz_OCR](https://github.com/FaridKasymov/Hotkaz_OCR/releases/latest). Фотографии паспортов и данные гостей в репозиторий не добавляются.
 
+## Состав исходников
+
+- `app/app.py` и `app/mrz.py` — локальный сервер и распознавание.
+- `app/windows/` — исходники Windows-лаунчеров, трея и обновления.
+- `app/yandex-extension/` — расширение браузера.
+- `app/ocr-data/` — файлы OCR-моделей; сами большие модели загружаются при сборке и не хранятся в Git.
+- `build_windows_portable.ps1` — сборка Windows ZIP; `checks/` — проверка на синтетическом изображении.
+
+Папка `app` в исходниках содержит код. В готовом ZIP папка `app` содержит собранную программу.
+
 ## Запуск
 
 1. Скачайте **hotel-ocr-windows-0.12.1-organized.zip** из [релиза v0.12.1](https://github.com/FaridKasymov/Hotkaz_OCR/releases/tag/v0.12.1) и распакуйте его **целиком** в постоянную папку. В корне должны быть только `StartOCR.exe`, `README.md` и папка `app`.

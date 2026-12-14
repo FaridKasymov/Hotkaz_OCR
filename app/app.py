@@ -27,11 +27,12 @@ OCR_CONTEXT = threading.local()
 OCR_SLOT = threading.Lock()
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+DATA_ROOT = ROOT / ("work" if getattr(sys, "frozen", False) else "ocr-data")
 MAX_UPLOAD = 15 * 1024 * 1024
 ALLOWED = {"image/jpeg", "image/png", "image/tiff", "image/heic", "image/heif", "image/bmp"}
-TESSDATA = ROOT / "work" / "tessdata"
-TESSDATA_BEST = ROOT / "work" / "tessdata_best"
-PADDLE_MODEL = ROOT / "work" / "models" / "eslav_PP-OCRv5_rec_mobile.onnx"
+TESSDATA = DATA_ROOT / "tessdata"
+TESSDATA_BEST = DATA_ROOT / "tessdata_best"
+PADDLE_MODEL = DATA_ROOT / "models" / "eslav_PP-OCRv5_rec_mobile.onnx"
 PADDLE_LOCK = threading.Lock()
 PADDLE_ENGINE = None
 Image.MAX_IMAGE_PIXELS = 25_000_000

@@ -2,8 +2,10 @@
 import json,subprocess,time,urllib.request,os
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
+root=Path(__file__).resolve().parent.parent
+import sys
+sys.path.insert(0,str(root/'app'))
 from mrz import check, parse_line
-root=Path(__file__).parent
 font=ImageFont.truetype('C:/Windows/Fonts/arial.ttf',27)
 mono=ImageFont.truetype('C:/Windows/Fonts/cour.ttf',29)
 im=Image.new('RGB',(1000,1400),'white');d=ImageDraw.Draw(im)

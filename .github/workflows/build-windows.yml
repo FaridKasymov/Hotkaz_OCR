@@ -1,7 +1,6 @@
 name: Build portable OCR for Windows
 on:
-  push:
-    branches: [ocr-launcher-2026-12-05]
+  workflow_dispatch:
 jobs:
   build:
     runs-on: windows-latest
@@ -21,10 +20,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $files = @(
-            @('work/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/rus.traineddata','681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2'),
-            @('work/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/eng.traineddata','daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047'),
-            @('work/tessdata_best/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/rus.traineddata','b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
-            @('work/models/eslav_PP-OCRv5_rec_mobile.onnx','https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx','08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab')
+            @('app/ocr-data/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/rus.traineddata','681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2'),
+            @('app/ocr-data/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/eng.traineddata','daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047'),
+            @('app/ocr-data/tessdata_best/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/rus.traineddata','b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
+            @('app/ocr-data/models/eslav_PP-OCRv5_rec_mobile.onnx','https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx','08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab')
           )
           foreach ($file in $files) {
             New-Item -ItemType Directory -Force (Split-Path $file[0]) | Out-Null
@@ -35,10 +34,10 @@ jobs:
       - name: Validate source and launcher
         shell: pwsh
         run: |
-          python -m py_compile app.py mrz.py
+          python -m py_compile app/app.py app/mrz.py
           $tokens = $null
           $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'ocr_tray.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'app/windows/ocr_tray.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count) { throw ($errors | Out-String) }
       - name: Build portable program
         shell: pwsh
@@ -76,7 +75,7 @@ jobs:
           }
       - name: Check detailed passport processing on Windows
         shell: pwsh
-        run: ./.build-venv/Scripts/python.exe windows_passport_check.py
+        run: ./.build-venv/Scripts/python.exe checks/windows_passport_check.py
       - uses: actions/upload-artifact@v4
         with:
           name: hotel-ocr-windows-portable
