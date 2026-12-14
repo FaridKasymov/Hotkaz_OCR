@@ -1,0 +1,84 @@
+name: Build portable OCR for Windows
+on:
+  push:
+    branches: [ocr-launcher-2026-12-05]
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install Tesseract for packaging
+        shell: pwsh
+        run: choco install tesseract --no-progress -y
+      - name: Download published OCR models and check hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            @('work/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/rus.traineddata','681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2'),
+            @('work/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/eng.traineddata','daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047'),
+            @('work/tessdata_best/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/rus.traineddata','b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
+            @('work/models/eslav_PP-OCRv5_rec_mobile.onnx','https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx','08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab')
+          )
+          foreach ($file in $files) {
+            New-Item -ItemType Directory -Force (Split-Path $file[0]) | Out-Null
+            Invoke-WebRequest -Uri $file[1] -OutFile $file[0]
+            $actual = (Get-FileHash $file[0] -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $file[2]) { throw "Hash mismatch: $($file[0])" }
+          }
+      - name: Validate source and launcher
+        shell: pwsh
+        run: |
+          python -m py_compile app.py mrz.py
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'ocr_tray.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+      - name: Build portable program
+        shell: pwsh
+        run: ./build_windows_portable.ps1
+      - name: Start portable program and check local response
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $PWD 'dist/portable-release/StartOCR.exe'
+          $env:OCR_NO_BROWSER = '1'
+          $process = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8765/' -UseBasicParsing -TimeoutSec 2
+                if ($response.StatusCode -eq 200 -and $response.Content -match 'Локальный OCR') { $ok = $true; break }
+              } catch { }
+            }
+            if (-not $ok) { throw 'Portable program did not start on Windows.' }
+            $tesseract = Join-Path $PWD 'dist/portable-release/app/_internal/tesseract/tesseract.exe'
+            & $tesseract --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled Tesseract did not start.' }
+            $testImage = Join-Path $PWD 'build/ocr-smoke.png'
+            & ./.build-venv/Scripts/python.exe -c "from PIL import Image,ImageDraw; p=Image.new('RGB',(900,1300),'white'); ImageDraw.Draw(p).text((100,100),'TEST 123',fill='black'); p.save(r'$testImage')"
+            $json = & curl.exe -fsS --max-time 240 -F "image=@$testImage;type=image/png" 'http://127.0.0.1:8765/ocr'
+            if ($LASTEXITCODE -ne 0) { throw 'OCR endpoint did not process the synthetic test image.' }
+            $result = $json | ConvertFrom-Json
+            if (-not $result.fields -or -not $result.engine) { throw 'OCR endpoint returned an invalid response.' }
+          } finally {
+            Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape((Join-Path $PWD 'dist/portable-release/app/ocr_tray.ps1')) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Get-Process -Name LocalPassportOCR.Server -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Check detailed passport processing on Windows
+        shell: pwsh
+        run: ./.build-venv/Scripts/python.exe windows_passport_check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotel-ocr-windows-portable
+          path: hotel-ocr-windows-portable.zip
+          retention-days: 1

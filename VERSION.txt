@@ -1,0 +1,2 @@
+0.12.1 - 2026-12-05
+Process-tree shutdown for OCR and child recognition tasks. OCR core: 0.10.2. Extension: 0.10.5.

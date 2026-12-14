@@ -1,0 +1,8 @@
+.venv/
+.uv-cache/
+tesseract/
+.install-cache/
+__pycache__/
+work/tessdata/*.traineddata
+work/tessdata_best/*.traineddata
+work/models/*.onnx
