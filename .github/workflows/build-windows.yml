@@ -1,6 +1,15 @@
 name: Build portable OCR for Windows
 on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/build-windows.yml]
   workflow_dispatch:
+    inputs:
+      publish_organized:
+        description: Replace the unsigned organized ZIP in v0.12.1 after a successful build
+        type: boolean
+        required: false
+        default: false
 jobs:
   build:
     runs-on: windows-latest
@@ -20,8 +29,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $files = @(
-            @('app/ocr-data/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/rus.traineddata','681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2'),
-            @('app/ocr-data/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/eng.traineddata','daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047'),
+            @('app/ocr-data/tessdata/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata','e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225'),
+            @('app/ocr-data/tessdata/eng.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata','7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2'),
             @('app/ocr-data/tessdata_best/rus.traineddata','https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/rus.traineddata','b617eb6830ffabaaa795dd87ea7fd251adfe9cf0efe05eb9a2e8128b7728d6b6'),
             @('app/ocr-data/models/eslav_PP-OCRv5_rec_mobile.onnx','https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx','08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab')
           )
@@ -81,3 +90,19 @@ jobs:
           name: hotel-ocr-windows-portable
           path: hotel-ocr-windows-portable.zip
           retention-days: 1
+  publish-organized:
+    if: github.event_name == 'push' || inputs.publish_organized
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hotel-ocr-windows-portable
+      - name: Replace organized ZIP in v0.12.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv hotel-ocr-windows-portable.zip hotel-ocr-windows-0.12.1-organized.zip
+          gh release upload v0.12.1 hotel-ocr-windows-0.12.1-organized.zip --clobber --repo "$GITHUB_REPOSITORY"
