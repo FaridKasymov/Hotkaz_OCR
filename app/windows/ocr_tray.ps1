@@ -27,6 +27,12 @@ try {
     $script:context = New-Object System.Windows.Forms.ApplicationContext
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $openItem = $menu.Items.Add('Открыть OCR')
+    $logsItem = $menu.Items.Add('Открыть папку диагностики')
+    $logsItem.Add_Click({
+        $logsDir = Join-Path $env:LOCALAPPDATA 'HotkazOCR\logs'
+        New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
+        Start-Process explorer.exe -ArgumentList ('"' + $logsDir + '"')
+    })
     $onlineItem = $menu.Items.Add('Проверить обновления')
     $onlineItem.Add_Click({ Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $PSScriptRoot 'check_updates.vbs') + '"') })
     $updateItem = $menu.Items.Add('Обновить из ZIP')

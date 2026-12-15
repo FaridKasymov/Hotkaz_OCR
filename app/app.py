@@ -21,6 +21,7 @@ from PIL import Image, ImageOps, ImageFilter
 import cv2
 import numpy as np
 from mrz import read_mrz
+import diagnostics
 
 os.environ["OMP_THREAD_LIMIT"] = "1"
 OCR_CONTEXT = threading.local()
@@ -910,6 +911,9 @@ class Handler(BaseHTTPRequestHandler):
         if not OCR_SLOT.acquire(blocking=False):
             self.reply(429, {"error": "OCR уже распознаёт документ. Дождитесь завершения и повторите запрос."})
             return
+        request_started = time.monotonic()
+        completed = False
+        diagnostics.record("ocr_start")
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_UPLOAD + 65536:
@@ -953,13 +957,21 @@ class Handler(BaseHTTPRequestHandler):
             OCR_CONTEXT.field_progress = self.progress
             self.progress(10, 'Фото загружено, подготовка изображения')
             self.progress(12, 'Проверка MRZ перед чтением полей')
+            stage_started = time.monotonic()
             mrz_fields = read_mrz(tesseract, image, TESSDATA)
+            diagnostics.record("mrz_first", duration_ms=round((time.monotonic() - stage_started) * 1000))
+            stage_started = time.monotonic()
             text, upright_image = recognize(tesseract, image, self.progress, fast=bool(mrz_fields))
+            diagnostics.record("orientation", duration_ms=round((time.monotonic() - stage_started) * 1000))
             if not mrz_fields:
                 self.progress(40, 'Проверка MRZ на выровненном снимке')
+                stage_started = time.monotonic()
                 mrz_fields = read_mrz(tesseract, upright_image, TESSDATA)
+                diagnostics.record("mrz_retry", duration_ms=round((time.monotonic() - stage_started) * 1000))
             OCR_CONTEXT.field_deadline = time.monotonic() + 180
+            stage_started = time.monotonic()
             fields = extract_fields(text, tesseract, upright_image, image, self.progress, verified=mrz_fields)
+            diagnostics.record("fields", duration_ms=round((time.monotonic() - stage_started) * 1000))
             OCR_CONTEXT.field_deadline = None
             self.progress(85, 'Проверка распознанных значений')
             alternatives = {}
@@ -969,20 +981,27 @@ class Handler(BaseHTTPRequestHandler):
                 fields[key] = value
             self.progress(95, "Дополнительная проверка фамилии")
             if PADDLE_MODEL.is_file():
+                stage_started = time.monotonic()
                 fields["surname"], alternate = paddle_surname(image, fields["surname"])
+                diagnostics.record("surname", duration_ms=round((time.monotonic() - stage_started) * 1000))
                 if alternate:
                     alternatives["surname"] = alternate
             normalize_passport_number(fields)
             engine = "Tesseract rus+eng + PaddleOCR v5 (локально)" if PADDLE_MODEL.is_file() else "Tesseract rus+eng (локально)"
             self.reply(200, {"text": text, "engine": engine,
                              "fields": fields, "alternatives": alternatives, "mrz_verified": bool(mrz_fields), "warning": "Часть полей не успела распознаться. Проверьте незаполненные поля вручную." if OCR_CONTEXT.partial else ""})
+            completed = True
         except subprocess.TimeoutExpired:
+            diagnostics.record("ocr_error_timeout")
             self.reply(500, {"error": "Распознавание превысило время ожидания. Попробуйте снимок меньшего размера."})
         except (ValueError, TimeoutError, RuntimeError, json.JSONDecodeError):
+            diagnostics.record("ocr_error_processing")
             self.reply(500, {"error": "OCR не завершился. Проверьте формат изображения и попробуйте ещё раз."})
         except Exception:
+            diagnostics.record("ocr_error_other")
             self.reply(500, {"error": "Не удалось обработать изображение."})
         finally:
+            diagnostics.record("ocr_finish", duration_ms=round((time.monotonic() - request_started) * 1000), success=completed)
             OCR_SLOT.release()
 
     def progress(self, value: int, stage: str) -> None:
@@ -1017,6 +1036,7 @@ def image_signature_ok(mime: str, data: bytes) -> bool:
 if __name__ == "__main__":
     port = int(os.environ.get("OCR_PORT", "8765"))
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    diagnostics.start()
     print(f"Local OCR ready: http://127.0.0.1:{port}", flush=True)
     try:
         server.serve_forever()
@@ -1024,3 +1044,4 @@ if __name__ == "__main__":
         pass
     finally:
         server.server_close()
+        diagnostics.stop()
