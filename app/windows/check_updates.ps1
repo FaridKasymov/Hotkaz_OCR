@@ -51,17 +51,30 @@ try {
         $candidate = $manifest.packages.$name
         if (-not $candidate -or $candidate.version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$') { throw 'Некорректная версия в обновлении.' }
         $url = [Uri]$candidate.url
+        $currentPrefix = "/$repository/releases/download/"
+        $legacyPrefix = '/FaridKasymov/hotel-ocr-updates/releases/download/v0.12.1/'
+        $currentUrl = $url.IsAbsoluteUri -and $url.AbsolutePath.StartsWith($currentPrefix, [StringComparison]::OrdinalIgnoreCase)
+        $legacyUrl = $url.IsAbsoluteUri -and $url.AbsolutePath.StartsWith($legacyPrefix, [StringComparison]::OrdinalIgnoreCase)
         if (-not $url.IsAbsoluteUri -or $url.Scheme -ne 'https' -or $url.Host -ne 'github.com' -or
-            -not $url.AbsolutePath.StartsWith("/$repository/releases/download/", [StringComparison]::OrdinalIgnoreCase) -or
+            (-not $currentUrl -and -not $legacyUrl) -or
             $candidate.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $candidate.size -le 0 -or $candidate.size -gt 1GB) {
             throw 'Некорректный адрес или размер обновления.'
         }
+        # The signed v0.12.1 manifest predates the repository rename. The same
+        # asset is published in the current repository and still checked by hash.
+        if ($legacyUrl) { $candidate.url = "https://github.com/$repository/releases/download/v0.12.1/" + $url.AbsolutePath.Substring($legacyPrefix.Length) }
         $local = if ($name -eq 'app') { $localApp } else { $localExtension }
         if (-not $package -and [version]$candidate.version -gt $local) { $package=$candidate; $kind=$name }
     }
     if ($CheckOnly) { return [pscustomobject]@{Available=[bool]$package; Kind=$kind; AppVersion=$localApp.ToString(); ExtensionVersion=$localExtension.ToString()} }
     if (-not $package) {
-        if (-not $NoUi) { [Windows.Forms.MessageBox]::Show('У вас установлена актуальная версия.', 'Локальный OCR') | Out-Null }
+        if (-not $NoUi) {
+            $message = 'Подписанных обновлений с более новой версией нет.'
+            if ($localApp -eq [version]'0.12.1') {
+                $message += "`n`nПересобранный архив 0.12.1 с диагностикой установите через «Обновить из ZIP» в меню трея."
+            }
+            [Windows.Forms.MessageBox]::Show($message, 'Локальный OCR') | Out-Null
+        }
         return
     }
     if (-not $NoUi) {
