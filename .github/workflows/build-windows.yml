@@ -1,15 +1,6 @@
 name: Build portable OCR for Windows
 on:
-  push:
-    branches: [main]
-    paths: [.github/workflows/build-windows.yml]
   workflow_dispatch:
-    inputs:
-      publish_organized:
-        description: Replace the unsigned organized ZIP in v0.12.1 after a successful build
-        type: boolean
-        required: false
-        default: false
 jobs:
   build:
     runs-on: windows-latest
@@ -90,19 +81,3 @@ jobs:
           name: hotel-ocr-windows-portable
           path: hotel-ocr-windows-portable.zip
           retention-days: 1
-  publish-organized:
-    if: github.event_name == 'push' || inputs.publish_organized
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: hotel-ocr-windows-portable
-      - name: Replace organized ZIP in v0.12.1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mv hotel-ocr-windows-portable.zip hotel-ocr-windows-0.12.1-organized.zip
-          gh release upload v0.12.1 hotel-ocr-windows-0.12.1-organized.zip --clobber --repo "$GITHUB_REPOSITORY"
