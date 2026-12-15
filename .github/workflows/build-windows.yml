@@ -1,11 +1,14 @@
 name: Build portable OCR for Windows
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-windows.yml']
   workflow_dispatch:
 jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -81,3 +84,11 @@ jobs:
           name: hotel-ocr-windows-portable
           path: hotel-ocr-windows-portable.zip
           retention-days: 1
+      - name: Replace organized Windows package in current release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item hotel-ocr-windows-portable.zip hotel-ocr-windows-0.12.1-organized.zip
+          gh release upload v0.12.1 hotel-ocr-windows-0.12.1-organized.zip --repo FaridKasymov/Hotkaz_OCR --clobber
